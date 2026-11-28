@@ -1,0 +1,79 @@
+// PART II, STEP 1 — The state machine in protobuf: the state, a snapshot of
+// it, the commands that read or change it, and the result of a command.
+//
+// The state machine never sees a gRPC request and the API never sees a
+// command: internal/grpcsvc/convert.go translates between them by hand.
+// In Part III commands travel in consensus messages and snapshots are used
+// for catching up, which is why both are exact, serializable messages.
+syntax = "proto3";
+package leaderboard.v1;
+
+import "leaderboard.proto"; // reused: Player, PlayerIdList
+
+option go_package = "github.com/your-team/kvs/gen/leaderboard/v1;leaderboardv1";
+
+// ---- State ---------------------------------------------------------------
+// Everything a replica knows about the service, and nothing else.
+message State {
+  map<string, Player> players = 1; // player id -> player; the key equals Player.id
+}
+
+message Snapshot {
+  State state = 1;
+  int64 applied = 2; // commands applied to reach this state (Part III: log position)
+}
+
+// ---- Commands ------------------------------------------------------------
+// One message for every kind of command. A batch of Part I (several increments
+// that must all succeed or all fail) is ONE command, so that it stays atomic.
+message Command {
+  oneof kind {
+    ReadCmd read = 1; // a query: changes nothing
+    CreateCmd create = 2; // a new player with score 0
+    IncrementCmd increment = 3; // 1..n increments, all or nothing
+    DeleteCmd delete = 4; // some players, or all of them
+  }
+}
+
+message ReadCmd {
+  oneof select {
+    string id = 1; // exactly one player: NOT_FOUND if missing
+    PlayerIdList ids = 2; // several players: missing ones are skipped, repeats count once
+  } // no selector: every player
+  int32 limit = 3; // applied after sorting; 0 = no limit
+}
+
+message CreateCmd {
+  string id = 1;
+  string name = 2;
+}
+
+message IncrementCmd {
+  repeated Increment increments = 1; // processed in order; ids must be distinct
+}
+message Increment {
+  string id = 1;
+  int64 delta = 2; // must be positive
+}
+
+message DeleteCmd {
+  repeated string ids = 1; // players to remove; unknown ids are not an error
+  bool all = 2; // true: remove every player (ids is ignored)
+}
+
+// ---- What a command returns ----------------------------------------------
+// Results are data, not Go errors: every replica computes the same Result.
+enum Code {
+  CODE_OK = 0;
+  CODE_NOT_FOUND = 1; // -> gRPC NOT_FOUND         -> HTTP 404
+  CODE_ALREADY_EXISTS = 2; // -> gRPC ALREADY_EXISTS    -> HTTP 409
+  CODE_INVALID_ARGUMENT = 3; // -> gRPC INVALID_ARGUMENT  -> HTTP 400
+}
+
+message Result {
+  Code code = 1;
+  string message = 2; // why it failed (for people only)
+  repeated Player players = 3; // read: matches in leaderboard order; create: the new player;
+  // increment: updated players in request order
+  int32 deleted = 4; // delete: how many players were removed
+}
