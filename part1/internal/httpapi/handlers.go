@@ -24,8 +24,8 @@ import (
 	"io"
 	"net/http"
 
-	leaderboardv1 "github.com/your-team/kvs/gen/leaderboard/v1"
-	"github.com/your-team/kvs/gen/rest"
+	leaderboardv1 "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
+	"github.com/mayaabuassad1/distributed_systems/gen/rest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

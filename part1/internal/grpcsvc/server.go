@@ -17,7 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	leaderboardv1 "github.com/your-team/kvs/gen/leaderboard/v1"
+	leaderboardv1 "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
 )
 
 // Server implements leaderboardv1.LeaderboardServiceServer.

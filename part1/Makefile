@@ -1,9 +1,13 @@
-# Part I build. Requires: Go >= 1.26, protoc (https://protobuf.dev/installation/).
-MODULE := github.com/your-team/kvs
+# Part II build. Requires: Go >= 1.26, protoc (https://protobuf.dev/installation/).
+
+MODULE := github.com/mayaabuassad1/distributed_systems
 CORS ?=           # e.g. make run CORS='*'  (only for the API-tool containers on :8090-:8092)
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
+PROTOS := proto/leaderboard/v1/leaderboard.proto
 
-.PHONY: setup gen gen-rest gen-proto build run run2 demo check tools-up tools-down swagger-up swagger-down clean
+PROTOS += proto/leaderboard/v1/sm.proto
+
+.PHONY: setup gen gen-rest gen-proto build test run run2 demo check tools-up tools-down swagger-up swagger-down clean
 
 # One-time: record the code generators as Go tools (pinned in go.mod) and install them.
 setup:
@@ -26,15 +30,23 @@ gen-proto:
 	protoc -I proto \
 	  --go_out=. --go_opt=module=$(MODULE) \
 	  --go-grpc_out=. --go-grpc_opt=module=$(MODULE) \
-	  proto/leaderboard/v1/leaderboard.proto
+	  $(PROTOS)
 
 build: gen
 	go mod tidy
 	go vet ./...
 	go build -o bin/server ./cmd/server
 
+# Unit tests, with the race detector.
+test: gen
+	go test -race ./...
+
+# Part II: the server keeps real state; it starts from the sample data (a Snapshot
+# in prototext). Swagger UI: http://localhost:8080/docs ("Try it out" runs real commands).
+RUNFLAGS := -snapshot etc/sample-snapshot.txtpb
+
 run: build
-	./bin/server -id n1 -http :8080 -grpc :50051 -cors-origin '$(CORS)'
+	./bin/server -id n1 -http :8080 -grpc :50051 $(RUNFLAGS) -cors-origin '$(CORS)'
 
 # Second node whose REST API forwards every call to n1 over gRPC.
 run2:

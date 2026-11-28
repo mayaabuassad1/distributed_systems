@@ -9,8 +9,7 @@
 syntax = "proto3";
 package leaderboard.v1;
 
-option go_package = "github.com/your-team/kvs/gen/leaderboard/v1;leaderboardv1";
-
+option go_package = "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1;leaderboardv1";
 service LeaderboardService {
   // Create a new player with score 0. Returns ALREADY_EXISTS if the player already exists
   rpc CreatePlayer(CreatePlayerRequest) returns (CreatePlayerResponse);
@@ -72,6 +71,7 @@ message PlayerIdList {
    }*/
 message GetPlayersResponse {
   Player player = 1; // one message per player, in sort order
+  bool fin = 2; // true = last message in the stream
 }
 
 // ---- Update ------------------------------------------------------------

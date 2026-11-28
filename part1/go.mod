@@ -1,4 +1,4 @@
-module github.com/your-team/kvs
+module github.com/mayaabuassad1/distributed_systems
 
 go 1.26.0
 

@@ -22,10 +22,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/reflection"
 
-	"github.com/your-team/kvs/api"
-	leaderboardv1 "github.com/your-team/kvs/gen/leaderboard/v1"
-	"github.com/your-team/kvs/internal/grpcsvc"
-	"github.com/your-team/kvs/internal/httpapi"
+	"github.com/mayaabuassad1/distributed_systems/api"
+	leaderboardv1 "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
+	"github.com/mayaabuassad1/distributed_systems/internal/grpcsvc"
+	"github.com/mayaabuassad1/distributed_systems/internal/httpapi"
 )
 
 func main() {
