@@ -24,7 +24,7 @@ gen-rest:
 	mkdir -p gen/rest
 	go tool oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
 
-# Steps 3-4: .proto -> Go messages + gRPC stubs (gen/kvs/v1/*.pb.go)
+# Steps 3-4: .proto -> Go messages + gRPC stubs (gen/leaderboard/v1/*.pb.go)
 gen-proto:
 	@command -v protoc >/dev/null || { echo "protoc not found. Install it: https://protobuf.dev/installation/ (macOS: brew install protobuf)"; exit 1; }
 	protoc -I proto \

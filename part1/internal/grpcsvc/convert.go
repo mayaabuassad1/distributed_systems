@@ -1,7 +1,7 @@
 // PART II, STEP 1 — Converters between the API messages (leaderboard.proto) and the
 // state machine's commands and results (sm.proto). Written by hand, one per
 // RPC: the state machine never sees a gRPC request, and the API never sees a
-// Command. (The EXAMPLE; write the converters of your own service.)
+// Command.
 package grpcsvc
 
 import (

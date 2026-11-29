@@ -1,4 +1,4 @@
-// PART II, STEP 2 — The command logic of the key-value store (the EXAMPLE).
+// PART II, STEP 2 — The command logic of the leaderboard.
 //
 // Package sm is the state machine: a state, and commands that read it or
 // update it. It is pure: no I/O, no clocks, no randomness, no goroutines, no

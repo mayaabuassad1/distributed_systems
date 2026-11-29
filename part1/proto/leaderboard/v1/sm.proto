@@ -11,6 +11,7 @@ package leaderboard.v1;
 import "leaderboard/v1/leaderboard.proto"; // reused: Player, PlayerIdList
 
 option go_package = "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1;leaderboardv1";
+
 // ---- State ---------------------------------------------------------------
 // Everything a replica knows about the service, and nothing else.
 message State {

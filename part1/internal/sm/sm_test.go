@@ -1,10 +1,9 @@
-// PART II, STEP 3 — Testing the command logic (the EXAMPLE, a few cases).
+// PART II, STEP 3 — Testing the command logic.
 //
 // The logic has no I/O, so no server is needed: build a state, run a
 // command, compare the Result's code and the state after it with what you
 // expect. States and commands are written in protobuf's text format
-// (prototext): short and readable. Extend this with every command and every
-// error of YOUR service.
+// (prototext): short and readable.
 package sm
 
 import (
