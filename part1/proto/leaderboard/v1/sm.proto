@@ -8,7 +8,7 @@
 syntax = "proto3";
 package leaderboard.v1;
 
-import "leaderboard.proto"; // reused: Player, PlayerIdList
+import "leaderboard/v1/leaderboard.proto"; // reused: Player, PlayerIdList
 
 option go_package = "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1;leaderboardv1";
 // ---- State ---------------------------------------------------------------
