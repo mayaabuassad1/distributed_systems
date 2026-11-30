@@ -1,54 +1,70 @@
-# Part II template: State Machine
+# Game Leaderboard — Part II
 
-The key-value example of Part I, now with **real state on a single server**. Use it as a reference while you add the same to **your Part I project**: you do not start over, and you do not copy the key-value code (none may remain in your submission). **Follow [TUTORIAL.md](TUTORIAL.md)**: the example running, then the five steps on your own project.
+The leaderboard stores players and scores in memory. REST handlers call the
+leaderboard gRPC service, which submits commands to a queue. A single executor
+applies commands in order. A batch increment updates every listed player or
+leaves the board unchanged if any update fails validation.
 
-```
-                       Submit(cmd)              one at a time            sm.Execute
-RPC handler ─────────▶  queue (Go channel) ─────────────▶ executor ─────────────▶ state
-(internal/grpcsvc)  ◀──────────────── result on the request's reply channel ◀──────┘
-```
+## Build and run
 
-Every RPC converts its request into **one command**, submits it, waits for the result and converts it back. One goroutine (the executor) runs the commands in queue order, so the state needs no locks. In Part III the queue is replaced by the replicated log; the state machine stays as it is.
-
-## The steps (assignment PDF, Part II)
-
-| # | Step | Example files | State of the example |
-|---|------|---------------|----------------------|
-| 1 | State and commands in protobuf; converters between the API and commands | `proto/kvs/v1/sm.proto`, `internal/grpcsvc/convert.go` | complete |
-| 2 | Command logic: `Execute` (changes the state; a failed command changes nothing), snapshots | `internal/sm/sm.go` | complete |
-| 3 | Tests of the command logic: code + state after, in prototext | `internal/sm/sm_test.go` | a few cases: extend them |
-| 4 | A single server with a command queue | `internal/executor/executor.go` | **skeleton: TODO 1-5 are yours** |
-| 5 | Test the server with the tests above, plus concurrency | `internal/executor/executor_test.go` (skipped until step 4 works), `etc/check.sh` | **must pass** with your executor |
-
-Until you finish step 4 the server builds and starts, but every request answers *500: executor: not implemented yet*.
-
-## Quick start
+Use Go 1.26 or later, `protoc`, GNU Make, a POSIX shell, and `curl`. Use a C
+compiler supported by Go for the race detector. Run the commands from this directory.
 
 ```sh
-make test         # state-machine tests; executor tests are skipped until step 4 is done
-make run          # builds, starts n1 with the sample data (etc/sample-snapshot.txtpb)
-./etc/demo.sh     # in another terminal: writes are kept, batches are atomic
-make check        # everything: build, two nodes, a stateful sequence, 40 concurrent writes
+go install tool   # install the generator versions pinned in go.mod
+make build       # generate REST and gRPC code, vet, and build bin/server
+make run         # start n1 with the sample snapshot
 ```
 
-**Swagger UI** at http://localhost:8080/docs: "Try it out" now runs real commands. Write a value, read it back, delete it, and see the `If-Match` versions grow. The Swagger Editor is at http://localhost:8080/editor.
+Node `n1` listens on HTTP port 8080 and gRPC port 50051. Open [Swagger UI](http://localhost:8080/docs)
+to try the REST operations, or [Swagger Editor](http://localhost:8080/editor) to
+inspect the OpenAPI contract. Both pages load assets from a CDN. The server
+also exposes the contract at `/openapi.yaml`.
 
-The state is in memory: restarting the server starts again from the snapshot. A snapshot is a `Snapshot` message (`sm.proto`) in protobuf's text format; start empty by running `./bin/server` without `-snapshot`.
+In a second terminal, run `make run2` to start `n2` on HTTP port 8081 and gRPC
+port 50052. Its REST handlers forward to `n1`, so requests to ports 8080 and
+8081 use the same leaderboard.
 
-## What else changed since Part I
+## Try the API
 
-- **`fin` on every stream message** (`kvs.proto`): the last message of each server stream has `fin = true`, also when it carries nothing else (an empty `Read`, a deleted query), so a client can tell a complete answer from a cut one. The REST layer checks it.
-- **Queries** keep their cursor in the gRPC service, not in the state: each batch is a `Read` command with `start_after` and `limit`.
+With `make run` running, read Alice's seeded score and then increment it.
 
-## Layout (new or changed in Part II)
-
+```sh
+curl -fsS http://localhost:8080/v1/players/alice
+curl -fsS -X PATCH http://localhost:8080/v1/players/alice \
+  -H 'Content-Type: application/json' -d '{"increment":5}'
+curl -fsS http://localhost:8080/v1/players/alice
 ```
-proto/kvs/v1/sm.proto        step 1: State, Snapshot, Command, Result
-internal/grpcsvc/convert.go  step 1: API request <-> Command, Result -> response / gRPC status
-internal/sm/sm.go            step 2: Execute, TakeSnapshot, Restore (deterministic)
-internal/sm/sm_test.go       step 3: table tests in prototext
-internal/executor/executor.go step 4: the queue and the executor goroutine (TODO 1-5)
-internal/grpcsvc/server.go   step 4: every RPC submits a command and waits
-etc/sample-snapshot.txtpb    the initial state of `make run` / `make check`
-etc/check.sh, etc/demo.sh    end-to-end check and curl walkthrough
+
+Reads can select IDs with repeated `id` query parameters on `/v1/players`.
+Results sort by descending score, then ascending ID. `limit` applies after
+sorting. Batch increment replies follow request order.
+
+## Snapshots
+
+`make run` loads [`etc/sample-snapshot.txtpb`](etc/sample-snapshot.txtpb). A
+snapshot uses the protobuf text format defined in [`sm.proto`](proto/leaderboard/v1/sm.proto).
+The map key supplies each player's ID, so `value.id` is optional. Keys and
+names must be nonempty, and scores must be nonnegative. The server reports an
+invalid record and exits before serving requests.
+
+Run `./bin/server -snapshot path/to/snapshot.txtpb` to load another snapshot or
+`./bin/server` to start empty. Each restart reloads the specified snapshot or
+starts empty. Writes live in memory for the lifetime of the process.
+
+## Verify
+
+```sh
+make test        # unit tests with the race detector
+make check       # rebuild and test direct and forwarded REST on temporary nodes
 ```
+
+The end-to-end checks cover all seven REST operations, rejected batches,
+snapshot startup, and 40 concurrent writes through each HTTP endpoint. To
+run the stateful demo against a disposable server, use `make demo` for `n1` or
+`sh etc/demo.sh http://localhost:8081` for `n2`. The demo clears the board.
+
+[`internal/sm`](internal/sm) implements commands and snapshots.
+[`internal/executor`](internal/executor) owns the state and runs the command queue.
+[`internal/grpcsvc`](internal/grpcsvc) translates RPCs and returns results, including
+the `fin` marker on the last message of each successful read stream.

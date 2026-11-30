@@ -1,11 +1,4 @@
-// STEPS 3-4 — The internal gRPC service (compile with `make gen-proto`).
-//
-// This is the running EXAMPLE (a key-value store); replace it with your own
-// service. Rules shown here:
-//   * every RPC has its OWN request and response message
-//   * streams carry a variable number of items (keys, entries)
-//   * errors are gRPC status codes, not fields in the messages
-//   * RPCs need not map 1:1 to REST operations (8 REST operations, 3 RPCs)
+// Internal gRPC API for the game leaderboard (compile with `make gen-proto`).
 syntax = "proto3";
 package leaderboard.v1;
 
@@ -20,8 +13,6 @@ service LeaderboardService {
   // score descending (ties broken by id ascending).
   // Returns NOT_FOUND only when a single id is requested and does not exist.
   rpc GetPlayers(GetPlayersRequest) returns (stream GetPlayersResponse);
-  // Not in Part I:
-  // rpc Watch(WatchRequest) returns (stream WatchResponse);
   // Deletes one player by id or clears the entire leaderboard atomically when
   // the client closes the stream.
   rpc DeletePlayers(stream DeletePlayersRequest) returns (DeletePlayersResponse);
@@ -60,15 +51,6 @@ message GetPlayersRequest {
 message PlayerIdList {
   repeated string ids = 1;
 }
-/*message SortOrder {
-     enum Field {
-       FIELD_KEY = 0;
-       FIELD_VALUE = 1;
-       FIELD_VERSION = 2;
-     }
-     Field field = 1;
-     bool descending = 2; // ties are always broken by key, ascending
-   }*/
 message GetPlayersResponse {
   Player player = 1; // one message per player, in sort order
   bool fin = 2; // true = last message in the stream
@@ -92,11 +74,5 @@ message DeletePlayersRequest {
 }
 message DeletePlayersResponse {
   int32 deleted = 1; // number of players deleted (0 or 1 for single deletion)
-  string node_id = 2; // identifies the gRPC server producing this dummy reply
+  string node_id = 2; // identifies the gRPC server that handled the deletion
 }
-
-// ---- Watch (not in Part I) ---------------------------------------------
-// message WatchRequest  { string prefix = 1; optional int64 since = 2; }
-// message WatchResponse {
-//   int64 revision = 1; Entry entry = 2; bool deleted = 3;
-// }

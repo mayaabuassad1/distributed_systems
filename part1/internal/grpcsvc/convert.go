@@ -48,6 +48,9 @@ func deleteCommand(reqs []*pb.DeletePlayersRequest) (*pb.Command, error) {
 	for _, r := range reqs {
 		switch target := r.GetTarget().(type) {
 		case *pb.DeletePlayersRequest_Id:
+			if target.Id == "" {
+				return nil, status.Error(codes.InvalidArgument, "player ID cannot be empty")
+			}
 			d.Ids = append(d.Ids, target.Id)
 		case *pb.DeletePlayersRequest_All:
 			if !target.All {

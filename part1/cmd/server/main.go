@@ -11,9 +11,11 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -21,11 +23,14 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/reflection"
+	"google.golang.org/protobuf/encoding/prototext"
 
 	"github.com/mayaabuassad1/distributed_systems/api"
 	leaderboardv1 "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
+	"github.com/mayaabuassad1/distributed_systems/internal/executor"
 	"github.com/mayaabuassad1/distributed_systems/internal/grpcsvc"
 	"github.com/mayaabuassad1/distributed_systems/internal/httpapi"
+	"github.com/mayaabuassad1/distributed_systems/internal/sm"
 )
 
 func main() {
@@ -33,11 +38,19 @@ func main() {
 	httpAddr := flag.String("http", ":8080", "client REST listen address")
 	grpcAddr := flag.String("grpc", ":50051", "internal gRPC listen address")
 	target := flag.String("target", "", "gRPC address the REST handlers call (default: this node)")
+	snapshot := flag.String("snapshot", "", "initial leaderboard snapshot in protobuf text format (default: empty)")
 	corsOrigin := flag.String("cors-origin", "", `allowed CORS origin for browser tools on another port, e.g. "*" (dev only; empty = off)`)
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	state, err := initialState(*snapshot)
+	if err != nil {
+		log.Fatal(err)
+	}
+	exec := executor.New(state)
+	go exec.Run(ctx)
 
 	// --- gRPC server (step 4) ----------------------------------------------
 	lis, err := net.Listen("tcp", *grpcAddr)
@@ -45,7 +58,7 @@ func main() {
 		log.Fatalf("listen %s: %v", *grpcAddr, err)
 	}
 	gs := grpc.NewServer()
-	leaderboardv1.RegisterLeaderboardServiceServer(gs, grpcsvc.New(*id))
+	leaderboardv1.RegisterLeaderboardServiceServer(gs, grpcsvc.New(*id, exec))
 	reflection.Register(gs) // lets you poke the server with grpcurl
 	go func() {
 		log.Printf("[%s] gRPC listening on %s", *id, *grpcAddr)
@@ -101,6 +114,33 @@ func main() {
 	gs.GracefulStop()
 }
 
+func initialState(path string) (*leaderboardv1.State, error) {
+	if path == "" {
+		return sm.NewState(), nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read snapshot %q: %w", path, err)
+	}
+	snapshot := &leaderboardv1.Snapshot{}
+	if err := prototext.Unmarshal(data, snapshot); err != nil {
+		return nil, fmt.Errorf("parse snapshot %q: %w", path, err)
+	}
+	state, _ := sm.Restore(snapshot)
+	for id, player := range state.GetPlayers() {
+		if id == "" {
+			return nil, fmt.Errorf("snapshot %q: player ID cannot be empty", path)
+		}
+		if player.GetName() == "" {
+			return nil, fmt.Errorf("snapshot %q: player %q has an empty name", path, id)
+		}
+		if score := player.GetScore(); score < 0 {
+			return nil, fmt.Errorf("snapshot %q: player %q has negative score %d", path, id, score)
+		}
+	}
+	return state, nil
+}
+
 // portOf turns ":50051" or "0.0.0.0:50051" into ":50051".
 func portOf(addr string) string {
 	_, port, err := net.SplitHostPort(addr)
@@ -121,9 +161,8 @@ func withCORS(origin string, next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		h.Set("Access-Control-Allow-Headers", "Content-Type, If-Match")
-		h.Set("Access-Control-Expose-Headers", "ETag") // let browser tools read it
-		if r.Method == http.MethodOptions {            // preflight
+		h.Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == http.MethodOptions { // preflight
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

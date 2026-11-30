@@ -1,17 +1,5 @@
 openapi: 3.0.3
-# ---------------------------------------------------------------------------
-# STEP 1 — Service semantics as an OpenAPI document.
-#
-# Edit this file in the Swagger Editor (/editor once the server runs, or
-# https://editor.swagger.io) and fix every warning. Then `make gen-rest`.
-#
-# This file describes the running EXAMPLE, a key-value store. Students do
-# not implement it: replace it with your own service, keeping the structure:
-#   * every operation has an operationId  -> becomes a Go method name
-#   * reusable pieces live in components (schemas, parameters, responses)
-#   * reads take a `consistency` query parameter
-#   * errors are application/problem+json (RFC 9457)
-# ---------------------------------------------------------------------------
+# Regenerate the REST types and handlers with `make gen-rest` after editing.
 info:
   title: Game Leaderboard
   version: 1.0.0

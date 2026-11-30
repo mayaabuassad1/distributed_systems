@@ -1,0 +1,6 @@
+state {
+  players { key: "alice" value { name: "Alice" score: 100 } }
+  players { key: "bob" value { name: "Bob" score: 200 } }
+  players { key: "carol" value { name: "Carol" score: 300 } }
+}
+applied: 0

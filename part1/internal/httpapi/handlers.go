@@ -12,9 +12,7 @@
 //	PATCH  /v1/players, /v1/players/{id}  -> IncrementScores (client stream)
 //	DELETE /v1/players, /v1/players/{id}  -> DeletePlayers (client stream)
 //
-// Handlers hold NO application state. That is deliberate: in Parts II-III
-// the gRPC target becomes "the server responsible for this request", which
-// is exactly the forwarding required by the assignment.
+// The handlers use a gRPC client that points to the local node or a peer.
 package httpapi
 
 import (
@@ -32,7 +30,7 @@ import (
 
 // Handlers implements rest.StrictServerInterface (one method per operationId).
 type Handlers struct {
-	KV leaderboardv1.LeaderboardServiceClient
+	client leaderboardv1.LeaderboardServiceClient
 }
 
 // Compile-time check: the build fails here if a method is missing or has the
@@ -40,12 +38,12 @@ type Handlers struct {
 var _ rest.StrictServerInterface = (*Handlers)(nil)
 
 // NewHTTPHandler wires the strict handlers into a net/http mux.
-func NewHTTPHandler(kv leaderboardv1.LeaderboardServiceClient, mux *http.ServeMux) http.Handler {
+func NewHTTPHandler(client leaderboardv1.LeaderboardServiceClient, mux *http.ServeMux) http.Handler {
 	// Malformed requests (bad JSON, wrong parameter types) -> 400.
 	requestError := func(w http.ResponseWriter, r *http.Request, err error) {
 		writeProblem(w, http.StatusBadRequest, err.Error())
 	}
-	strict := rest.NewStrictHandlerWithOptions(&Handlers{KV: kv}, nil, rest.StrictHTTPServerOptions{
+	strict := rest.NewStrictHandlerWithOptions(&Handlers{client: client}, nil, rest.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: requestError,
 		// Errors returned by the handlers below (usually gRPC errors).
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -57,11 +55,6 @@ func NewHTTPHandler(kv leaderboardv1.LeaderboardServiceClient, mux *http.ServeMu
 		ErrorHandlerFunc: requestError,
 	})
 }
-
-// ---------------------------------------------------------------------------
-// The example service (a key-value store). Replace it with your own service:
-// one method per operationId in your openapi.yaml.
-// ---------------------------------------------------------------------------
 
 // DELETE /v1/players - ClearLeaderboard Clear all players when the game ends
 func (h *Handlers) ClearLeaderboard(ctx context.Context, req rest.ClearLeaderboardRequestObject) (rest.ClearLeaderboardResponseObject, error) {
@@ -120,7 +113,7 @@ func (h *Handlers) CreatePlayer(ctx context.Context, req rest.CreatePlayerReques
 	if req.Body == nil {
 		return nil, status.Error(codes.InvalidArgument, "request body is required")
 	}
-	out, err := h.KV.CreatePlayer(ctx, &leaderboardv1.CreatePlayerRequest{Id: req.Body.Id, Name: req.Body.Name})
+	out, err := h.client.CreatePlayer(ctx, &leaderboardv1.CreatePlayerRequest{Id: req.Body.Id, Name: req.Body.Name})
 	if err != nil {
 		return nil, err
 	}
@@ -172,29 +165,40 @@ func (h *Handlers) IncrementPlayer(ctx context.Context, req rest.IncrementPlayer
 	return rest.IncrementPlayer200JSONResponse(players[0]), nil
 }
 
-
 // Consume the complete stream so final gRPC errors are not lost.
 func (h *Handlers) getPlayers(ctx context.Context, req *leaderboardv1.GetPlayersRequest) ([]rest.Player, error) {
-	stream, err := h.KV.GetPlayers(ctx, req)
+	stream, err := h.client.GetPlayers(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	players := []rest.Player{} // an empty result is [] in JSON, rather than null
+	finished := false
 	for {
 		out, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
+			if !finished {
+				return nil, status.Error(codes.Internal, "GetPlayers stream ended without fin")
+			}
 			return players, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		players = append(players, playerFromProto(out.GetPlayer()))
+		if finished {
+			return nil, status.Error(codes.Internal, "GetPlayers stream sent a message after fin")
+		}
+		finished = out.GetFin()
+		if player := out.GetPlayer(); player != nil {
+			players = append(players, playerFromProto(player))
+		} else if !finished {
+			return nil, status.Error(codes.Internal, "GetPlayers stream sent a message without a player or fin")
+		}
 	}
 }
 
 // Send the complete batch on one RPC, preserving the backend's atomic operation.
 func (h *Handlers) incrementScores(ctx context.Context, updates []*leaderboardv1.IncrementScoresRequest) ([]rest.Player, error) {
-	stream, err := h.KV.IncrementScores(ctx)
+	stream, err := h.client.IncrementScores(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +223,7 @@ func (h *Handlers) incrementScores(ctx context.Context, updates []*leaderboardv1
 
 // A single target represents either one player or the entire leaderboard.
 func (h *Handlers) deletePlayers(ctx context.Context, target *leaderboardv1.DeletePlayersRequest) error {
-	stream, err := h.KV.DeletePlayers(ctx)
+	stream, err := h.client.DeletePlayers(ctx)
 	if err != nil {
 		return err
 	}
@@ -260,7 +264,7 @@ func httpStatusFromGRPC(err error) int {
 	case codes.InvalidArgument:
 		return http.StatusBadRequest // 400
 	case codes.FailedPrecondition:
-		return http.StatusPreconditionFailed // 412: If-Match / ifVersion differs
+		return http.StatusPreconditionFailed // 412
 	case codes.Unimplemented:
 		return http.StatusNotImplemented // 501
 	case codes.Unavailable:
