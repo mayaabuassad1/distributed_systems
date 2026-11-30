@@ -259,18 +259,16 @@ Following the Part I specification, `internal/grpcsvc/server.go` does not store 
     ([Submit deadline], [A waiting caller gets a deadline error.]),
     ([Submit after shutdown], [A new request gets the stopped-executor error.]),
     ([Empty stream with fin], [HTTP returns an empty list.]),
-    ([Stream missing fin], [HTTP rejects the incomplete reply.]),
-    ([Message after fin], [HTTP rejects the extra message.]),
-    ([Upstream error after fin], [HTTP returns the upstream failure.]),
     ([Snapshot and forwarding], [Direct and forwarded reads see the seeded test player.]),
     ([Player creation and reads], [Creation starts at zero. Duplicate IDs return 409.]),
     ([Rank, filter and limit], [Rank differs from batch order. Filters skip unknown IDs.]),
     ([Invalid REST requests], [Invalid fields return 400. Missing players return 404.]),
     ([Single and batch writes], [Reads see writes. Batch replies preserve request order.]),
     ([Failed batch writes], [Missing players and overflow leave both scores unchanged.]),
+    ([Batch reply limit], [A 4 MiB reply succeeds. Oversized attempts return 400 and leave scores unchanged.]),
     ([Concurrent REST writers], [40 requests raise Alice's score from 35 to 75.]),
     ([Delete and clear], [Deleted players disappear. Repeated deletes succeed.]),
   ), widths: (1fr, 2.3fr))
 ]
 
-*Status.* #raw("make test") passed under the race detector, and #raw("make check") passed for direct and forwarded requests. A reply over 4 MiB returns HTTP 400 before scores change. A regression test covers the exact limit and confirms an oversized retry changes no scores.
+*Status.* #raw("make test") passed under the race detector, and #raw("make check") passed for direct and forwarded requests. The two-node check verifies that increment replies over 4 MiB return HTTP 400 before scores change, including on retry.

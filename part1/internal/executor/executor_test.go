@@ -10,8 +10,6 @@ import (
 	pb "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
 	"github.com/mayaabuassad1/distributed_systems/internal/executor"
 	"github.com/mayaabuassad1/distributed_systems/internal/sm"
-	"github.com/mayaabuassad1/distributed_systems/internal/smtest"
-	"google.golang.org/protobuf/proto"
 )
 
 func start(t *testing.T, state *pb.State) *executor.Executor {
@@ -34,48 +32,15 @@ func start(t *testing.T, state *pb.State) *executor.Executor {
 	return e
 }
 
-func submit(t *testing.T, e *executor.Executor, command string) *pb.Result {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	result, err := e.Submit(ctx, smtest.Parse(t, command, &pb.Command{}))
-	if err != nil {
-		t.Fatalf("Submit(%s): %v", command, err)
-	}
-	return result
-}
-
-func compareWithExecute(t *testing.T, commands ...string) {
-	t.Helper()
-	reference := smtest.Fixture(t)
-	e := start(t, smtest.Fixture(t))
-	// The last read also compares the full observable state.
-	for _, command := range append(commands, "read {}") {
-		got := submit(t, e, command)
-		want := sm.Execute(reference, smtest.Parse(t, command, &pb.Command{}))
-		if !proto.Equal(got, want) {
-			t.Fatalf("%s: got %v, want %v", command, got, want)
-		}
-	}
-}
-
-func TestSameAsExecute(t *testing.T) {
-	for _, tc := range smtest.ExecuteCases() {
-		t.Run(tc.Name, func(t *testing.T) {
-			compareWithExecute(t, tc.Command)
-		})
-	}
-	t.Run("mixed command sequence", func(t *testing.T) {
-		compareWithExecute(t, smtest.ReplayCommands()...)
-	})
-}
-
 func TestConcurrentIncrements(t *testing.T) {
 	const increments = 200
-	state := smtest.Fixture(t)
-	before := state.GetPlayers()["alice"].GetScore()
+	const before int64 = 100
+	state := sm.NewState()
+	state.Players["alice"] = &pb.Player{Id: "alice", Name: "Alice", Score: before}
 	e := start(t, state)
-	cmd := smtest.Parse(t, `increment { increments { id: "alice" delta: 1 } }`, &pb.Command{})
+	cmd := &pb.Command{Kind: &pb.Command_Increment{Increment: &pb.IncrementCmd{
+		Increments: []*pb.Increment{{Id: "alice", Delta: 1}},
+	}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -93,7 +58,11 @@ func TestConcurrentIncrements(t *testing.T) {
 	close(begin)
 	writers.Wait()
 
-	players := submit(t, e, `read { id: "alice" }`).GetPlayers()
+	result, err := e.Submit(ctx, &pb.Command{Kind: &pb.Command_Read{Read: &pb.ReadCmd{}}})
+	if err != nil {
+		t.Fatalf("read after concurrent increments: %v", err)
+	}
+	players := result.GetPlayers()
 	if want := before + increments; len(players) != 1 || players[0].GetScore() != want {
 		t.Fatalf("read returned %v, want alice with score %d", players, want)
 	}

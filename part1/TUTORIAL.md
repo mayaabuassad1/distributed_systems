@@ -37,10 +37,10 @@ starting the executor.
 
 ## Step 3 — State-machine tests
 
-[`sm_test.go`](internal/sm/sm_test.go) runs protobuf text cases from
-[`cases.go`](internal/smtest/cases.go) against fresh states. The tests compare
-results and states with `proto.Equal` and cover failed batches, deterministic
-replay, and snapshot round trips.
+[`sm_test.go`](internal/sm/sm_test.go) defines protobuf text cases and runs them
+against fresh states. It compares results and states with `proto.Equal` and
+covers failed batches, deterministic replay, and snapshot round trips. The
+queue parity test replays the same cases through the executor.
 
 After generating the Go code, run `go test ./internal/sm`.
 
