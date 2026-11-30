@@ -72,7 +72,8 @@ paths:
       description: |
         All or nothing: each ID must exist and occur once. Increments must be
         positive integers and must not overflow int64. Results follow request
-        order. Linearizable.
+        order. Linearizable. If the encoded gRPC reply would exceed 4 MiB,
+        the request returns 400 and all scores stay unchanged.
       requestBody:
         required: true
         content:
@@ -122,7 +123,8 @@ paths:
       summary: Increment one player's score (read-modify-write)
       description: |
         Linearizable. Player must exist. Increment must be positive and must not
-        overflow int64.
+        overflow int64. If the encoded gRPC reply would exceed 4 MiB, the
+        request returns 400 and the score stays unchanged.
       requestBody:
         required: true
         content:

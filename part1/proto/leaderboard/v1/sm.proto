@@ -50,6 +50,7 @@ message CreateCmd {
 
 message IncrementCmd {
   repeated Increment increments = 1; // processed in order; ids must be distinct
+  uint32 max_result_bytes = 2; // max encoded successful Result size; 0 means unlimited
 }
 message Increment {
   string id = 1;

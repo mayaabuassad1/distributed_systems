@@ -8,6 +8,7 @@ service LeaderboardService {
   rpc CreatePlayer(CreatePlayerRequest) returns (CreatePlayerResponse);
   // Applies one or more score increments atomically when the client closes
   // the stream. Returns NOT_FOUND if any target player does not exist.
+  // A reply larger than 4 MiB is rejected with INVALID_ARGUMENT before applying any increments.
   rpc IncrementScores(stream IncrementScoresRequest) returns (IncrementScoresResponse);
   // Reads one player, selected players, or the full leaderboard sorted by
   // score descending (ties broken by id ascending).

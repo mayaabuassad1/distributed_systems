@@ -170,10 +170,17 @@ func increment(s *pb.State, c *pb.IncrementCmd) *pb.Result {
 		seen[id] = true
 		next = append(next, &pb.Player{Id: id, Name: cur.GetName(), Score: cur.GetScore() + delta})
 	}
+	result := &pb.Result{Players: next}
+	// A successful increment Result and its RPC reply both encode only
+	// repeated Players with one-byte field tags, so their byte sizes match.
+	if limit := c.GetMaxResultBytes(); limit != 0 && uint64(proto.Size(result)) > uint64(limit) {
+		return fail(pb.Code_CODE_INVALID_ARGUMENT, "increment result exceeds %d bytes", limit)
+	}
 	for _, p := range next { // commit: nothing above can fail any more
 		s.Players[p.Id] = p
 	}
-	return &pb.Result{Players: clonePlayers(next)} // request order
+	result.Players = clonePlayers(next) // request order
+	return result
 }
 
 // remove deletes the listed players, or all of them. Unknown ids are not an

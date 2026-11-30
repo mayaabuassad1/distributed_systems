@@ -11,6 +11,8 @@ import (
 	pb "github.com/mayaabuassad1/distributed_systems/gen/leaderboard/v1"
 )
 
+const maxIncrementReplyBytes = 4 << 20 // gRPC's default client receive limit
+
 // readCommand: GetPlayers -> a ReadCmd. No selector means every player.
 func readCommand(req *pb.GetPlayersRequest) *pb.Command {
 	r := &pb.ReadCmd{Limit: req.GetLimit()}
@@ -38,7 +40,10 @@ func incrementCommand(reqs []*pb.IncrementScoresRequest) *pb.Command {
 	for _, r := range reqs {
 		items = append(items, &pb.Increment{Id: r.GetId(), Delta: r.GetDelta()})
 	}
-	return &pb.Command{Kind: &pb.Command_Increment{Increment: &pb.IncrementCmd{Increments: items}}}
+	return &pb.Command{Kind: &pb.Command_Increment{Increment: &pb.IncrementCmd{
+		Increments:     items,
+		MaxResultBytes: maxIncrementReplyBytes,
+	}}}
 }
 
 // deleteCommand: the whole DeletePlayers stream -> ONE DeleteCmd. Each request
