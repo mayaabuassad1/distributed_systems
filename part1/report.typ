@@ -273,4 +273,4 @@ Following the Part I specification, `internal/grpcsvc/server.go` does not store 
   ), widths: (1fr, 2.3fr))
 ]
 
-*Status.* #raw("make test") passed under the race detector. #raw("make check") passed for direct and forwarded HTTP requests. A batch can commit before gRPC rejects a reply that exceeds the client's receive limit. A retry can apply the increments again.
+*Status.* #raw("make test") passed under the race detector, and #raw("make check") passed for direct and forwarded requests. A reply over 4 MiB returns HTTP 400 before scores change. A regression test covers the exact limit and confirms an oversized retry changes no scores.
