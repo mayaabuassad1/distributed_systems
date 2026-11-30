@@ -179,3 +179,98 @@ In `proto/leaderboard/v1/leaderboard.proto`, every RPC defines its own request a
 = Limitations and Unimplemented Parts
 
 Following the Part I specification, `internal/grpcsvc/server.go` does not store state across requests. Instead, it reads from a fixed `dummyPlayers` slice (`alice` with `100`, `bob` with `200`, `carol` with `300`), synthesizes other unknown IDs with a placeholder score of `55` (also used as the base score for `IncrementScores`), and simulates `404` and `409` error paths using sentinel IDs (`"missing"` and the existing dummy IDs). Persistent state and replication are not implemented in Part I. Similarly, while `GetPlayersRequest` forwards the `Consistency` enum from the HTTP query string to the gRPC server (and echoes it in the dummy player `name`), both `CONSISTENCY_SEQUENTIAL` and `CONSISTENCY_LINEARIZABLE` reads currently behave identically.
+
+#pagebreak()
+#heading(numbering: none)[Part II — State machine]
+
+*State and commands.* In #raw("proto/leaderboard/v1/sm.proto"), #raw("State") maps each player ID to a name and score. A #raw("Snapshot") contains the state and an applied-command count. The server starts with an empty map or loads a protobuf text snapshot. A #raw("Command") contains one read, create, increment, or delete. An increment command can carry a full party's updates. The #raw("Result") carries an outcome code and any players or deletion count.
+
+*Request path.* We use handwritten converters in #raw("internal/grpcsvc") to keep the state machine independent of gRPC request formats. Each valid RPC becomes one command, so an entire increment or delete stream is applied atomically. One goroutine in #raw("internal/executor") applies commands in queue order and replies on a buffered channel. The service maps results to gRPC responses or statuses, which the REST layer maps to HTTP. A successful player-read stream ends with #raw("fin"), including a marker for an empty result.
+
+*Determinism and atomicity.* #raw("Execute") in #raw("internal/sm") depends on the state and command. It sorts reads by descending score with ascending ID as a tie-breaker, and returns updated players in request order. Increment validates every item before committing the batch. Delete validates its ID targets before removing them. A failed command leaves the player records unchanged.
+
+*Command test cases.* Each case checks the result and the resulting board against protobuf text expectations.
+
+#let part-two-tests(rows, widths: (1fr, 1.25fr)) = table(
+  columns: widths,
+  inset: (x: 4pt, y: 3pt),
+  align: left + top,
+  table.header([*Case*], [*Expected result*]),
+  ..rows.flatten(),
+)
+
+#text(size: 9pt)[
+  #grid(
+    columns: (1fr, 1fr),
+    gutter: 8pt,
+    part-two-tests((
+      ([Read all], [Score then ID order]),
+      ([Read with limit], [Top two players]),
+      ([Read one player], [Alice's record]),
+      ([Read missing player], [Not found]),
+      ([Read empty ID], [Invalid argument]),
+      ([Read selected IDs], [Skip missing, deduplicate]),
+      ([Read unknown IDs], [Empty list]),
+      ([Read filter and limit], [Limit after sorting]),
+      ([Read blank list ID], [Invalid argument]),
+      ([Read negative limit], [Invalid argument]),
+      ([Create a player], [Score zero]),
+      ([Create duplicate ID], [Already exists]),
+      ([Create without name], [Invalid argument]),
+      ([Create without ID], [Invalid argument]),
+      ([Increment one player], [Score rises by 10]),
+      ([Increment a batch], [Both change in request order]),
+      ([Increment to max], [Exact int64 maximum]),
+    )),
+    part-two-tests((
+      ([Empty score batch], [Invalid argument]),
+      ([Increment empty ID], [Invalid argument]),
+      ([Increment by zero], [Invalid argument]),
+      ([Increment by negative], [Invalid argument]),
+      ([Increment missing ID], [Not found]),
+      ([Increment over int64], [Invalid argument]),
+      ([Repeat increment ID], [Invalid argument]),
+      ([Missing last ID], [No partial increment]),
+      ([Last item overflows], [No partial increment]),
+      ([Last ID repeats], [No partial increment]),
+      ([Invalid last delete ID], [No partial deletion]),
+      ([Delete one player], [One player removed]),
+      ([Delete missing player], [Zero players removed]),
+      ([Delete several players], [Count each removal once]),
+      ([Clear board], [All players removed]),
+      ([Delete without targets], [Invalid argument]),
+      ([Empty command], [Invalid argument]),
+    )),
+  )
+]
+
+#pagebreak()
+#heading(numbering: none)[Part II — Server and snapshot tests]
+
+#text(size: 10pt)[
+  #part-two-tests((
+    ([Result isolation], [Changing a returned player leaves the state intact.]),
+    ([Deterministic replay], [Equivalent states yield equal states and results.]),
+    ([Score ties], [Four equal scores sort by ascending ID.]),
+    ([Snapshot round trip], [Restore preserves state and count with independent copies.]),
+    ([Restore protobuf text], [Restore fills IDs from keys and supports an empty board.]),
+    ([Queue parity], [34 cases and the mixed sequence match direct execution.]),
+    ([Concurrent queue writers], [The final score includes all 200 increments.]),
+    ([Submit deadline], [A waiting caller gets a deadline error.]),
+    ([Submit after shutdown], [A new request gets the stopped-executor error.]),
+    ([Empty stream with fin], [HTTP returns an empty list.]),
+    ([Stream missing fin], [HTTP rejects the incomplete reply.]),
+    ([Message after fin], [HTTP rejects the extra message.]),
+    ([Upstream error after fin], [HTTP returns the upstream failure.]),
+    ([Snapshot and forwarding], [Direct and forwarded reads see the seeded test player.]),
+    ([Player creation and reads], [Creation starts at zero. Duplicate IDs return 409.]),
+    ([Rank, filter and limit], [Rank differs from batch order. Filters skip unknown IDs.]),
+    ([Invalid REST requests], [Invalid fields return 400. Missing players return 404.]),
+    ([Single and batch writes], [Reads see writes. Batch replies preserve request order.]),
+    ([Failed batch writes], [Missing players and overflow leave both scores unchanged.]),
+    ([Concurrent REST writers], [40 requests raise Alice's score from 35 to 75.]),
+    ([Delete and clear], [Deleted players disappear. Repeated deletes succeed.]),
+  ), widths: (1fr, 2.3fr))
+]
+
+*Status.* #raw("make test") passed under the race detector. #raw("make check") passed for direct and forwarded HTTP requests. A batch can commit before gRPC rejects a reply that exceeds the client's receive limit. A retry can apply the increments again.
